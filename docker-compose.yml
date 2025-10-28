@@ -1,0 +1,99 @@
+services:
+  mobilize-biomechanics:
+    build:
+      context: .
+      dockerfile: Dockerfile
+    container_name: mobilize_service
+    restart: unless-stopped
+    
+    # Configurações de recursos
+    deploy:
+      resources:
+        limits:
+          memory: 12G  # Reduzido para forçar otimização
+        reservations:
+          memory: 4G
+    
+    # Configuração adicional de memória compartilhada
+    shm_size: 2g
+    
+    # Configurações de GPU (opcional - descomente se tiver NVIDIA GPU)
+    # runtime: nvidia
+    # environment:
+    #   - NVIDIA_VISIBLE_DEVICES=all
+    #   - NVIDIA_DRIVER_CAPABILITIES=compute,utility
+    
+    # Variáveis de ambiente
+    environment:
+      - MUJOCO_GL=osmesa
+      - XLA_PYTHON_CLIENT_PREALLOCATE=false
+      - JAX_CACHE_DIR=/app/cache
+      - PYTHONUNBUFFERED=1
+      - TF_CPP_MIN_LOG_LEVEL=3
+      - TF_ENABLE_ONEDNN_OPTS=0
+      - CUDA_VISIBLE_DEVICES=""
+      - JAX_PLATFORMS=cpu
+      - JAX_MEMORY_PREALLOCATION=false
+    
+    # Portas (se precisar expor serviços web)
+    ports:
+      - "8000:8000"  # API/Gradio interface
+      - "8888:8888"  # Jupyter notebook (opcional)
+    
+    # Volumes para dados persistentes
+    volumes:
+      - ./data:/app/data          # Pasta para vídeos de entrada
+      - ./output:/app/output      # Pasta para resultados
+      - ./cache:/app/cache        # Cache do JAX
+      - ./videos:/app/videos      # Vídeos para processamento
+    
+    # Configurações de rede
+    networks:
+      - mobilize_network
+    
+    # Comando personalizado (opcional)
+    # command: python service.py --mode=api
+    
+    # Health check
+    healthcheck:
+      test: ["CMD", "python", "-c", "import requests; requests.get('http://localhost:8000/health')"]
+      interval: 30s
+      timeout: 10s
+      retries: 3
+      start_period: 60s
+
+  # Serviço adicional para processamento em lote (opcional)
+  mobilize-worker:
+    build:
+      context: .
+      dockerfile: Dockerfile
+    container_name: mobilize_worker
+    restart: unless-stopped
+    
+    environment:
+      - MUJOCO_GL=osmesa
+      - XLA_PYTHON_CLIENT_PREALLOCATE=false
+      - WORKER_MODE=true
+    
+    volumes:
+      - ./data:/app/data
+      - ./output:/app/output
+      - ./cache:/app/cache
+    
+    networks:
+      - mobilize_network
+    
+    command: python worker.py
+    
+    # Só inicia se precisar de processamento em lote
+    profiles:
+      - worker
+
+networks:
+  mobilize_network:
+    driver: bridge
+
+volumes:
+  mobilize_data:
+  mobilize_output:
+  mobilize_cache:
